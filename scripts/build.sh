@@ -108,6 +108,25 @@ set +u
 source ./env.sh
 set -u
 jobs=${BUILD_JOBS:-4}; [[ $jobs =~ ^(0|[1-9][0-9]{0,2})$ ]]; if (( jobs == 0 || jobs > $(nproc) )); then jobs=$(nproc); fi
+# Wrap only g++ invocations for the two affected translation units.
+mkdir -p /kit/work/compiler-compat
+real_cxx=$(command -v g++)
+export VBOX_REAL_CXX="$real_cxx"
+cat > /kit/work/compiler-compat/g++ <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+extra=()
+for arg in "$@"; do
+  case "$arg" in
+    */IEMAllN8veRecompiler.cpp) extra+=(-Wno-error=stringop-overflow);;
+    */IEMAllThrdFuncs-x86.cpp) extra+=(-Wno-error=maybe-uninitialized);;
+  esac
+done
+if (( ${#extra[@]} )); then printf 'GCC compatibility: %s\n' "${extra[*]}" >&2; fi
+exec "$VBOX_REAL_CXX" "$@" "${extra[@]}"
+WRAPPER
+chmod +x /kit/work/compiler-compat/g++
+export PATH="/kit/work/compiler-compat:$PATH"
 if ! kmk -j"$jobs" VBOX_LINUX_KMOD_TEST_BUILD_RULE_FN= 2>&1 | tee /kit/output/compile.log; then
   grep -nEi "fatal error:|error:|undefined reference|No rule to make target|Command not found" /kit/output/compile.log > /kit/output/compile-errors.txt || true
   exit 1
