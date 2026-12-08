@@ -1,0 +1,85 @@
+name: Experimental ARM64 source build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build in Arch Linux ARM
+        run: |
+          set -o pipefail
+          mkdir -p output
+
+          docker run --rm \
+            --platform linux/arm64 \
+            -v "$PWD:/kit" \
+            menci/archlinuxarm:base bash -ec '
+              pacman-key --init
+              pacman-key --populate archlinuxarm
+
+              pacman -Syu --noconfirm --needed \
+                base-devel \
+                curl \
+                git \
+                python \
+                perl \
+                gcc \
+                clang \
+                llvm \
+                nasm \
+                yasm \
+                acpica \
+                libxslt \
+                libxml2 \
+                openssl \
+                zlib \
+                libpng \
+                libx11 \
+                libxext \
+                libxmu \
+                libxt \
+                libxinerama \
+                libxcursor \
+                libxrandr \
+                libxi \
+                libxfixes \
+                mesa \
+                qt6-base \
+                qt6-tools \
+                qt6-svg \
+                qt6-wayland \
+                sdl2 \
+                alsa-lib \
+                libpulse \
+                libvpx \
+                libopus \
+                libcap \
+                libcurl \
+                linux-api-headers \
+                file
+
+              cc -Wall -Wextra -Werror \
+                /kit/tests/kvm-probe.c \
+                -o /kit/output/kvm-probe
+
+              bash /kit/scripts/build.sh
+
+            ' 2>&1 | tee output/ci.log
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm64-port-diagnostics
+          path: output/
