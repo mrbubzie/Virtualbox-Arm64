@@ -25,7 +25,11 @@ for tool in rcc moc uic lrelease lupdate qmlcachegen qmltyperegistrar qmake qdbu
 done | tee output/qt6-tools.txt
 for tool in rcc moc uic lrelease; do
   test -x "/usr/lib/qt6/bin/$tool" || { echo "Missing Qt6 tool: $tool"; pacman -Ql qt6-base qt6-tools | grep -E "/(rcc|moc|uic|lrelease)$" || true; exit 1; }
-  "/usr/lib/qt6/bin/$tool" --version 2>&1 | tee -a output/qt6-tools.txt
+  version_flag=--version
+  [[ "$tool" != lrelease ]] || version_flag=-version
+  if ! "/usr/lib/qt6/bin/$tool" "$version_flag" 2>&1 | tee -a output/qt6-tools.txt; then
+    printf 'Warning: %s version diagnostic failed; executable exists\n' "$tool" | tee -a output/qt6-tools.txt
+  fi
 done
 cc -Wall -Wextra -Werror tests/kvm-probe.c -o output/kvm-probe
 pacman -Q > output/build-dependencies.txt
@@ -39,7 +43,12 @@ git checkout "${UPSTREAM_REF:-b6bea72111fcff48f31c57c9f66365b1d3301bb9}"
 git submodule update --init --recursive
 git rev-parse HEAD > /kit/output/upstream-commit.txt
 git submodule status --recursive > /kit/output/submodules.txt
-{ gcc --version; clang --version; pkg-config --modversion openssl; pacman -Ql openssl-3; } > /kit/output/toolchain.txt 2>&1
+{
+  gcc --version || echo 'Warning: GCC version query failed'
+  clang --version || echo 'Warning: Clang version query failed'
+  pkg-config --modversion openssl || echo 'Warning: OpenSSL pkg-config query failed'
+  pacman -Ql openssl-3 || echo 'Warning: OpenSSL 3 inventory failed'
+} > /kit/output/toolchain.txt 2>&1
 trap 'for f in configure.log AutoConfig.kmk LocalConfig.kmk; do [[ ! -f "$f" ]] || cp "$f" /kit/output/; done' EXIT
 shopt -s nullglob
 for p in /kit/patches/*.patch; do git apply --check "$p"; git apply "$p"; done
