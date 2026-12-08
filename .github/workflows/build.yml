@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: Oracle branch, tag or commit (blank uses default branch)
+        description: Oracle branch, tag or commit (blank uses pinned tested-source revision)
         type: string
-        default: ''
+        default: 'b6bea72111fcff48f31c57c9f66365b1d3301bb9'
       jobs:
         description: Parallel compile jobs (0 uses nproc)
         type: string
@@ -43,7 +43,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          docker run --rm --platform linux/arm64 \
+          kvm=()
+          if [[ -c /dev/kvm ]]; then
+            kvm+=(--device /dev/kvm)
+          fi
+          docker run --rm --platform linux/arm64 "${kvm[@]}" \
             -e UPSTREAM_REF -e BUILD_JOBS \
             -v "$PWD:/kit" menci/archlinuxarm:base \
             bash /kit/scripts/build.sh 2>&1 | tee output/ci.log
@@ -52,6 +56,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: virtualbox-arm64-full-build-v10
+          name: virtualbox-arm64-full-build-v12
           path: output/
           retention-days: 14
