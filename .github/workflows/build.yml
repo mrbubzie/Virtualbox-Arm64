@@ -1,40 +1,30 @@
-name: VirtualBox ARM64 Full Build
+name: VirtualBox ARM64 full build
 
 on:
   workflow_dispatch:
     inputs:
       upstream_ref:
-        description: "Oracle branch, tag or commit (blank uses default branch)"
+        description: Oracle branch, tag or commit (blank uses default branch)
         type: string
-        default: ""
-
+        default: ''
       jobs:
-        description: "Parallel compilation jobs (0 uses all CPUs)"
+        description: Parallel compile jobs (0 uses nproc)
         type: string
-        default: "8"
+        default: '8'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build VirtualBox ARM64
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 360
 
     steps:
-      - name: Checkout build kit
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check runner
-        run: |
-          uname -a
-          uname -m
-          nproc
-          free -h
-          df -h
-
-      - name: Fetch and compile VirtualBox
+      - name: Fetch and compile upstream
         timeout-minutes: 335
 
         env:
@@ -55,12 +45,11 @@ jobs:
             bash /kit/scripts/build.sh \
             2>&1 | tee output/ci.log
 
-      - name: Upload packages and diagnostics
+      - name: Upload diagnostics and packages
         if: always()
         uses: actions/upload-artifact@v4
 
         with:
-          name: virtualbox-arm64-full-build
+          name: virtualbox-arm64-full-build-v4
           path: output/
           retention-days: 14
-          if-no-files-found: warn
