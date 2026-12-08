@@ -19,5 +19,8 @@ Resolve Qt6 host tools from Arch libexec or versioned binaries inside the dispos
 ## V11
 Resolve Qt6 host tools directly under /usr/lib/qt6, as confirmed by the V10 CI package listing. Native build and runtime remain unverified.
 
-## V12
+## V13
 Pin the previously used source revision by default; explicit overrides remain possible. Record compiler, OpenSSL and submodule versions; expose KVM only when available; report KVM probe status separately. Audit dynamic linkage across staged binaries, add a desktop launcher, align SDL dependency with build package, and report a missing network switch instead of silently claiming networking works. Preserve the known configure and kBuild setup. GCC/OpenSSL and mixed kBuild compatibility are not resolved by diagnostics alone. Hardening remains disabled for this experimental driverless build. No actual ARM KVM backend patch or guest boot verification is included.
+
+### V13
+Use the correct lrelease -version flag. Version and toolchain inventory diagnostics are nonfatal; required executable checks remain mandatory. Full build and runtime remain unverified.
