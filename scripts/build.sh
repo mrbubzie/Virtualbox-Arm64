@@ -1,25 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $(uname -m) == aarch64 ]] || { echo 'Native ARM64 required'; exit 1; }
-root=$(cd "$(dirname "$0")/.." && pwd)
-mkdir -p "$root/output" "$root/work"
-exec > >(tee "$root/output/build.log") 2>&1
-cd "$root/work"
-version=${VBOX_VERSION:-7.2.22}
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-base=https://download.virtualbox.org/virtualbox/$version
-archive=VirtualBox-$version.tar.bz2
-curl -fL --retry 3 -o "$archive" "$base/$archive"
-curl -fL --retry 3 -o SHA256SUMS "$base/SHA256SUMS"
-grep -E "[ *]${archive//./\\.}$" SHA256SUMS > source.sha256
-sha256sum -c source.sha256
-tar -xf "$archive"
-cd "VirtualBox-$version"
-find src/VBox/VMM -iname '*NEM*' -o -iname '*arm*' > "$root/output/backend-files.txt"
-./configure --help > "$root/output/configure-help.txt"
-./configure --disable-hardening --disable-docs --disable-java 2>&1 | tee "$root/output/configure.log"
+cd /kit
+mkdir -p output work
+[[ $(uname -m) == aarch64 ]]
+pacman-key --init
+pacman-key --populate archlinuxarm
+pacman -Syu --needed --noconfirm base-devel git curl wget python perl gcc clang llvm lld nasm yasm acpica bison flex libxslt libxml2 openssl zlib libpng libx11 libxext libxmu libxt libxinerama libxcursor libxrandr libxi libxfixes libxkbcommon mesa qt6-base qt6-tools qt6-svg qt6-wayland qt6-scxml sdl2 alsa-lib libpulse libvpx opus libcap linux-api-headers libtpms glslang pam ccache file zip unzip
+cc -Wall -Wextra -Werror tests/kvm-probe.c -o output/kvm-probe
+pacman -Q > output/build-dependencies.txt
+getconf PAGESIZE > output/host-page-size.txt
+if [[ -e /dev/kvm ]]; then output/kvm-probe > output/kvm-probe.log 2>&1 || true; else echo 'KVM not exposed to container; runtime untested' > output/kvm-probe.log; fi
+git clone --recursive https://github.com/VirtualBox/virtualbox.git work/virtualbox
+cd work/virtualbox
+if [[ -n ${UPSTREAM_REF:-} ]]; then git checkout "$UPSTREAM_REF"; git submodule update --init --recursive; fi
+git rev-parse HEAD > /kit/output/upstream-commit.txt
+trap 'for f in configure.log AutoConfig.kmk LocalConfig.kmk; do [[ ! -f "$f" ]] || cp "$f" /kit/output/; done' EXIT
+shopt -s nullglob
+for p in /kit/patches/*.patch; do git apply --check "$p"; git apply "$p"; done
+git diff > /kit/output/applied-changes.diff
+./configure --help > /kit/output/configure-help.txt 2>&1
+grep -RInE 'KVM_ARM_VCPU_INIT|KVM_ARM_PREFERRED_TARGET|KVM_GET_ONE_REG|KVM_SET_ONE_REG|KVM_RUN' src/VBox/VMM > /kit/output/kvm-audit.txt || true
+opts=(--disable-kmods --disable-docs --disable-java --disable-hardening)
+if grep -q -- '--with-kvm' /kit/output/configure-help.txt; then opts+=(--with-kvm); fi
+./configure "${opts[@]}" 2>&1 | tee /kit/output/configure-output.log
+cat >> LocalConfig.kmk <<'CONFIG'
+VBOX_WITH_NATIVE_NEM = 1
+VBOX_WITH_DRIVERLESS_NEM_FALLBACK = 1
+VBOX_WITH_DRIVERLESS_FORCED = 1
+VBOX_WITH_INTNET_SERVICE_IN_R3 = 1
+CONFIG
 set +u
 source ./env.sh
 set -u
-kmk -j"${BUILD_JOBS:-2}" 2>&1 | tee "$root/output/compile.log"
-find out -type f -name VBoxManage -exec file {} \; | tee "$root/output/binaries.txt"
+jobs=${BUILD_JOBS:-2}; [[ $jobs =~ ^[0-9]+$ ]]; if [[ $jobs == 0 ]]; then jobs=$(nproc); fi
+kmk -j"$jobs" 2>&1 | tee /kit/output/compile.log
+bash /kit/scripts/package.sh "$PWD"
