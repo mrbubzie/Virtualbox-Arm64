@@ -1,21 +1,31 @@
 #!/usr/bin/env bash
-set -euo pipefail
+
+set -Eeuo pipefail
+
+export LC_ALL=C
 
 cd /kit
+
 mkdir -p output work
+
+OUT=/kit/output
+SRC=/kit/work/virtualbox
+
+trap 'echo "=== Build exit status: $? ==="' EXIT
 
 echo "=== Checking host architecture ==="
 
-[[ $(uname -m) == aarch64 ]]
+if [[ "$(uname -m)" != "aarch64" ]]; then
+    echo "ERROR: Native ARM64 host required."
+    exit 1
+fi
 
 echo "=== Fixing pacman sandbox for Docker ==="
 
-sed -i -E \
-  '/^[[:space:]#]*DisableSandbox(Filesystem|Syscalls)?[[:space:]]*$/d' \
-  /etc/pacman.conf
-
-sed -i '/^\[options\]/a DisableSandbox' \
-  /etc/pacman.conf
+if ! grep -q '^DisableSandbox' /etc/pacman.conf; then
+    sed -i '/^\[options\]/a DisableSandbox' \
+        /etc/pacman.conf
+fi
 
 echo "=== Initializing Arch Linux ARM keyring ==="
 
@@ -25,192 +35,291 @@ pacman-key --populate archlinuxarm
 echo "=== Installing build dependencies ==="
 
 pacman -Syu --needed --noconfirm \
-  base-devel \
-  git \
-  curl \
-  wget \
-  python \
-  perl \
-  gcc \
-  clang \
-  llvm \
-  lld \
-  nasm \
-  yasm \
-  acpica \
-  bison \
-  flex \
-  libxslt \
-  libxml2 \
-  openssl \
-  zlib \
-  libpng \
-  libx11 \
-  libxext \
-  libxmu \
-  libxt \
-  libxinerama \
-  libxcursor \
-  libxrandr \
-  libxi \
-  libxfixes \
-  libxkbcommon \
-  mesa \
-  qt6-base \
-  qt6-tools \
-  qt6-svg \
-  qt6-wayland \
-  qt6-scxml \
-  sdl2 \
-  alsa-lib \
-  libpulse \
-  libvpx \
-  opus \
-  libcap \
-  linux-api-headers \
-  libtpms \
-  glslang \
-  pam \
-  ccache \
-  file \
-  zip \
-  unzip
+    base-devel \
+    git \
+    curl \
+    wget \
+    python \
+    python-setuptools \
+    perl \
+    gcc \
+    clang \
+    llvm \
+    lld \
+    nasm \
+    yasm \
+    acpica \
+    bison \
+    flex \
+    cmake \
+    ninja \
+    pkgconf \
+    libxslt \
+    libxml2 \
+    openssl \
+    openssl-3 \
+    zlib \
+    xz \
+    libpng \
+    libjpeg-turbo \
+    libx11 \
+    libxext \
+    libxmu \
+    libxt \
+    libxinerama \
+    libxcursor \
+    libxrandr \
+    libxi \
+    libxfixes \
+    libxkbcommon \
+    mesa \
+    qt6-base \
+    qt6-tools \
+    qt6-svg \
+    qt6-wayland \
+    qt6-scxml \
+    sdl2-compat \
+    alsa-lib \
+    libpulse \
+    libvpx \
+    opus \
+    libcap \
+    linux-api-headers \
+    libtpms \
+    glslang \
+    pam \
+    device-mapper \
+    libslirp \
+    libssh \
+    libvncserver \
+    libvorbis \
+    libogg \
+    libelf \
+    ccache \
+    file \
+    zip \
+    unzip
+
+echo "=== Checking additional dependencies ==="
+
+for pkg in liblzf sdl2_ttf; do
+    if pacman -Si "$pkg" >/dev/null 2>&1; then
+        pacman -S --needed --noconfirm "$pkg"
+    else
+        echo "WARNING: $pkg unavailable in repository."
+    fi
+done
+
+echo "=== Recording build environment ==="
+
+pacman -Q > "$OUT/build-dependencies.txt"
+
+uname -a > "$OUT/host-kernel.txt"
+
+getconf PAGESIZE > "$OUT/host-page-size.txt"
+
+gcc --version > "$OUT/gcc-version.txt"
+
+clang --version > "$OUT/clang-version.txt"
 
 echo "=== Building ARM64 KVM diagnostic utility ==="
 
-cc -Wall -Wextra -Werror \
-  tests/kvm-probe.c \
-  -o output/kvm-probe
-
-pacman -Q > output/build-dependencies.txt
-
-getconf PAGESIZE > output/host-page-size.txt
+cc \
+    -O2 \
+    -Wall \
+    -Wextra \
+    -Werror \
+    /kit/tests/kvm-probe.c \
+    -o "$OUT/kvm-probe"
 
 echo "=== Checking KVM availability ==="
 
 if [[ -e /dev/kvm ]]; then
-  output/kvm-probe \
-    > output/kvm-probe.log 2>&1 || true
+    "$OUT/kvm-probe" \
+        > "$OUT/kvm-probe.log" 2>&1 || true
 else
-  echo 'KVM not exposed to container; runtime untested' \
-    > output/kvm-probe.log
+    echo "KVM not exposed to container; runtime untested." \
+        > "$OUT/kvm-probe.log"
 fi
 
 echo "=== Downloading Oracle VirtualBox source ==="
 
-git clone --recursive \
-  https://github.com/VirtualBox/virtualbox.git \
-  work/virtualbox
-
-cd work/virtualbox
-
-if [[ -n ${UPSTREAM_REF:-} ]]; then
-  git checkout "$UPSTREAM_REF"
-  git submodule update --init --recursive
+if [[ -d "$SRC/.git" ]]; then
+    git -C "$SRC" fetch --all --tags
+else
+    git clone --recursive \
+        https://github.com/VirtualBox/virtualbox.git \
+        "$SRC"
 fi
 
-git rev-parse HEAD \
-  > /kit/output/upstream-commit.txt
+cd "$SRC"
+
+if [[ -n "${UPSTREAM_REF:-}" ]]; then
+    git checkout "$UPSTREAM_REF"
+fi
+
+git submodule sync --recursive
+
+git submodule update --init --recursive
 
 echo "=== Upstream revision ==="
 
-git rev-parse HEAD
+git rev-parse HEAD | tee "$OUT/upstream-commit.txt"
 
-collect_diagnostics() {
-  local rc=$?
+collect_logs() {
+    local rc=$?
 
-  for f in configure.log AutoConfig.kmk LocalConfig.kmk; do
-    if [[ -f "$f" ]]; then
-      cp "$f" /kit/output/ || true
-    fi
-  done
+    for f in \
+        configure.log \
+        AutoConfig.kmk \
+        LocalConfig.kmk \
+        env.sh
+    do
+        if [[ -f "$SRC/$f" ]]; then
+            cp "$SRC/$f" "$OUT/" || true
+        fi
+    done
 
-  echo "=== Build exit status: $rc ==="
+    echo "=== Build exit status: $rc ==="
 
-  exit "$rc"
+    exit "$rc"
 }
 
-trap collect_diagnostics EXIT
+trap collect_logs EXIT
 
 echo "=== Applying ARM64 port patches ==="
 
 shopt -s nullglob
 
-for p in /kit/patches/*.patch; do
-  echo "Applying $p"
-  git apply --check "$p"
-  git apply "$p"
+for patch in /kit/patches/*.patch; do
+    echo "Applying $(basename "$patch")"
+
+    git apply --check "$patch"
+
+    git apply "$patch"
 done
 
-git diff > /kit/output/applied-changes.diff
+git diff > "$OUT/applied-changes.diff"
+
+echo "=== Selecting configuration system ==="
+
+if [[ -f configure.py ]]; then
+    CONFIGURE=(python3 ./configure.py)
+elif [[ -f configure ]]; then
+    CONFIGURE=(bash ./configure)
+else
+    echo "ERROR: No supported configuration script found."
+    exit 1
+fi
 
 echo "=== Auditing upstream configure options ==="
 
-if ./configure --help \
-    > /kit/output/configure-help.txt 2>&1; then
+help_rc=0
 
-  echo "Configure help completed successfully."
+"${CONFIGURE[@]}" --help \
+    > "$OUT/configure-help.txt" 2>&1 \
+    || help_rc=$?
 
-else
+echo "Configure help exit status: $help_rc"
 
-  rc=$?
-  echo "Configure help returned exit code $rc."
-  echo "Continuing to actual configuration."
-
-fi
-
-cat /kit/output/configure-help.txt
+cat "$OUT/configure-help.txt"
 
 echo "=== Auditing ARM64 KVM implementation ==="
 
 grep -RInE \
-  'KVM_ARM_VCPU_INIT|KVM_ARM_PREFERRED_TARGET|KVM_GET_ONE_REG|KVM_SET_ONE_REG|KVM_CAP_ARM_VM_IPA_SIZE|KVM_RUN' \
-  src/VBox/VMM \
-  > /kit/output/kvm-audit.txt || true
+    'KVM_ARM_VCPU_INIT|KVM_ARM_PREFERRED_TARGET|KVM_GET_ONE_REG|KVM_SET_ONE_REG|KVM_RUN' \
+    src/VBox/VMM \
+    > "$OUT/kvm-audit.txt" || true
+
+echo "=== Auditing kBuild configuration variables ==="
+
+grep -RInE \
+    'VBOX_WITH_NATIVE_NEM|VBOX_WITH_DRIVERLESS_NEM_FALLBACK|VBOX_WITH_DRIVERLESS_FORCED|VBOX_WITH_INTNET_SERVICE_IN_R3|VBOX_WITHOUT_LINUX_KERNEL_MODULES' \
+    Config.kmk src/VBox \
+    --include='*.kmk' \
+    > "$OUT/backend-config-audit.txt" || true
+
+echo "=== Preparing configure arguments ==="
+
+opts=()
+
+add_option() {
+    local option="$1"
+
+    if grep -Fq -- "$option" "$OUT/configure-help.txt"; then
+        opts+=("$option")
+    else
+        echo "Skipping unsupported option: $option"
+    fi
+}
+
+add_option --disable-docs
+add_option --disable-java
+add_option --disable-hardening
+add_option --disable-additions
+add_option --disable-validationkit
+add_option --disable-openwatcom
+add_option --disable-gsoap
+add_option --disable-gsoapsources
+add_option --disable-makeself
+add_option --disable-dtrace
+
+# Only enable these when the upstream parser advertises them.
+
+add_option --disable-kmods
+add_option --with-kvm
+
+# Preserve the original Qt GUI.
+# Do not disable Qt, OpenGL, audio or networking.
+
+echo "Configure arguments: ${opts[*]}"
 
 echo "=== Configuring VirtualBox ==="
 
-opts=(
-  --disable-kmods
-  --disable-docs
-  --disable-java
-  --disable-hardening
-)
-
-if grep -q -- '--with-kvm' \
-  /kit/output/configure-help.txt; then
-
-  opts+=(--with-kvm)
-
-fi
-
-printf 'Configure arguments: %s\n' "${opts[*]}"
-
-if ./configure "${opts[@]}" \
-    2>&1 | tee /kit/output/configure-output.log; then
-
-  echo "VirtualBox configuration completed."
-
-else
-
-  echo "=== VIRTUALBOX CONFIGURATION FAILED ==="
-
-  if [[ -f configure.log ]]; then
-    echo "=== Last 150 lines of configure.log ==="
-    tail -n 150 configure.log
-  fi
-
-  exit 1
-
+if ! "${CONFIGURE[@]}" "${opts[@]}" \
+    2>&1 | tee "$OUT/configure-output.log"
+then
+    echo "=== VIRTUALBOX CONFIGURATION FAILED ==="
+    exit 1
 fi
 
 echo "=== Configuring native execution backend ==="
 
+touch LocalConfig.kmk
+
+enable_kbuild_variable() {
+    local variable="$1"
+    local value="$2"
+
+    if grep -Fq "$variable" \
+        "$OUT/backend-config-audit.txt"
+    then
+        printf '%s = %s\n' \
+            "$variable" "$value" >> LocalConfig.kmk
+
+        echo "Setting $variable = $value"
+    else
+        echo "WARNING: Upstream variable not found: $variable"
+    fi
+}
+
+enable_kbuild_variable VBOX_WITH_NATIVE_NEM 1
+
+enable_kbuild_variable VBOX_WITH_DRIVERLESS_NEM_FALLBACK 1
+
+enable_kbuild_variable VBOX_WITH_DRIVERLESS_FORCED 1
+
+enable_kbuild_variable VBOX_WITH_INTNET_SERVICE_IN_R3 1
+
+enable_kbuild_variable VBOX_WITHOUT_LINUX_KERNEL_MODULES 1
+
 cat >> LocalConfig.kmk <<'CONFIG'
-VBOX_WITH_NATIVE_NEM = 1
-VBOX_WITH_DRIVERLESS_NEM_FALLBACK = 1
-VBOX_WITH_DRIVERLESS_FORCED = 1
-VBOX_WITH_INTNET_SERVICE_IN_R3 = 1
+
+VBOX_WITH_ADDITIONS =
+VBOX_WITH_VALIDATIONKIT =
+VBOX_WITH_DOCS =
+VBOX_WITH_WEBSERVICES =
+
 CONFIG
 
 echo "=== LocalConfig.kmk ==="
@@ -219,59 +328,62 @@ cat LocalConfig.kmk
 
 echo "=== Loading kBuild environment ==="
 
+if [[ ! -f env.sh ]]; then
+    echo "ERROR: Configuration did not generate env.sh."
+    exit 1
+fi
+
 set +u
+
 source ./env.sh
+
 set -u
 
-jobs=${BUILD_JOBS:-8}
-
-[[ $jobs =~ ^[0-9]+$ ]]
-
-if [[ $jobs == 0 ]]; then
-  jobs=$(nproc)
+if ! command -v kmk >/dev/null 2>&1; then
+    echo "ERROR: kBuild kmk executable not available."
+    exit 1
 fi
 
-echo "=== Build configuration ==="
+echo "=== Checking compilation jobs ==="
 
-echo "Architecture: $(uname -m)"
-echo "CPU cores: $(nproc)"
-echo "Build jobs: $jobs"
-echo "Page size: $(getconf PAGESIZE)"
+jobs="${BUILD_JOBS:-8}"
 
-free -h
-df -h /kit
-
-echo "=== Checking kBuild ==="
-
-command -v kmk
-kmk --version
-
-echo "=== Compiling VirtualBox ARM64 ==="
-
-if kmk -j"$jobs" \
-    2>&1 | tee /kit/output/compile.log; then
-
-  echo "=== Compilation completed successfully ==="
-
-else
-
-  echo "=== VIRTUALBOX COMPILATION FAILED ==="
-
-  grep -nEi \
-    'error:|fatal error:|undefined reference|Error [0-9]+|No rule to make target' \
-    /kit/output/compile.log \
-    > /kit/output/compile-errors.txt || true
-
-  tail -n 150 /kit/output/compile.log
-
-  exit 1
-
+if [[ ! "$jobs" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: Invalid BUILD_JOBS value."
+    exit 1
 fi
 
-echo "=== Generating Arch Linux ARM package ==="
+if [[ "$jobs" == "0" ]]; then
+    jobs="$(nproc)"
+fi
 
-bash /kit/scripts/package.sh "$PWD"
+if (( jobs > $(nproc) )); then
+    jobs="$(nproc)"
+fi
 
-echo "=== Build completed ==="
+echo "Compilation jobs: $jobs"
 
-ls -lh /kit/output/
+echo "=== Starting full ARM64 VirtualBox compilation ==="
+
+if ! kmk -j"$jobs" \
+    2>&1 | tee "$OUT/compile.log"
+then
+    echo "=== VIRTUALBOX COMPILATION FAILED ==="
+
+    grep -nEi \
+        'fatal error:|error:|undefined reference|no rule to make|killed signal' \
+        "$OUT/compile.log" \
+        > "$OUT/compile-errors.txt" || true
+
+    exit 1
+fi
+
+echo "=== Compilation completed ==="
+
+echo "=== Creating Arch Linux ARM package ==="
+
+bash /kit/scripts/package.sh "$SRC"
+
+echo "=== Build completed successfully ==="
+
+ls -lh "$OUT"
