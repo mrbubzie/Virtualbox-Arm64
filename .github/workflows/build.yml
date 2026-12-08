@@ -26,18 +26,14 @@ jobs:
 
       - name: Fetch and compile upstream
         timeout-minutes: 335
-
         env:
           UPSTREAM_REF: ${{ inputs.upstream_ref }}
           BUILD_JOBS: ${{ inputs.jobs }}
-
         run: |
           set -euo pipefail
-
           mkdir -p output
 
-          docker run --rm \
-            --platform linux/arm64 \
+          docker run --rm --platform linux/arm64 \
             -e UPSTREAM_REF \
             -e BUILD_JOBS \
             -v "$PWD:/kit" \
@@ -48,8 +44,7 @@ jobs:
       - name: Upload diagnostics and packages
         if: always()
         uses: actions/upload-artifact@v4
-
         with:
-          name: virtualbox-arm64-full-build-v4
+          name: virtualbox-arm64-full-build-v5
           path: output/
           retention-days: 14
