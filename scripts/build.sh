@@ -30,18 +30,29 @@ for tool in /kit/bootstrap/usr/bin/kmk* /kit/bootstrap/usr/bin/k*; do
   [[ -f "$tool" && -x "$tool" ]] || continue
   cp -L "$tool" "$KBUILD_PATH/bin/linux.arm64/"
 done
-export PATH="$KBUILD_PATH/bin/linux.arm64:$PATH"
+export KBUILD_BIN_PATH="$KBUILD_PATH/bin/linux.arm64"
+export PATH="$KBUILD_BIN_PATH:$PATH"
 file "$KBUILD_PATH/bin/linux.arm64/kmk" | tee /kit/output/kbuild-architecture.txt
 kmk --version | tee /kit/output/kbuild-version.txt
 if [[ -f configure.py ]]; then cfg=(python3 configure.py); else cfg=(./configure); fi
 "${cfg[@]}" --help > /kit/output/configure-help.txt 2>&1 || true
 grep -RInE 'KVM_ARM_VCPU_INIT|KVM_ARM_PREFERRED_TARGET|KVM_GET_ONE_REG|KVM_SET_ONE_REG|KVM_RUN' src/VBox/VMM > /kit/output/kvm-audit.txt || true
-opts=()
-for opt in --disable-java --disable-openwatcom --disable-gsoap --disable-gsoapsources --disable-makeself --disable-docs --disable-hardening --disable-additions --disable-validationkit --disable-dtrace --disable-kmods --with-kvm; do
+opts=(--disable-docs --disable-hardening --disable-additions --disable-validationkit --disable-dtrace)
+for opt in --disable-java --disable-openwatcom --disable-gsoap --disable-gsoapsources --disable-makeself; do
   if grep -Fq -- "$opt" /kit/output/configure-help.txt; then opts+=("$opt"); fi
 done
-opts+=("--with-kbuild-path=$KBUILD_PATH")
-"${cfg[@]}" "${opts[@]}" 2>&1 | tee /kit/output/configure-output.log
+# Record the actual detection implementation for troubleshooting.
+grep -RInE 'No suitable kBuild path|KBUILD_BIN_PATH|with-kbuild-path' configure.py configure* 2>/dev/null > /kit/output/kbuild-detection.txt || true
+# Some configure revisions expect the binary directory, others the root.
+for candidate in "$KBUILD_PATH" "$KBUILD_BIN_PATH" /kit/bootstrap/usr; do
+  echo "=== Configure with kBuild path: $candidate ==="
+  if "${cfg[@]}" "${opts[@]}" "--with-kbuild-path=$candidate" 2>&1 | tee /kit/output/configure-output.log; then
+    configured=1; break
+  fi
+  cp configure.log "/kit/output/configure-kbuild-$(basename "$candidate").log" 2>/dev/null || true
+  if ! grep -q 'No suitable kBuild path found' /kit/output/configure-output.log; then exit 1; fi
+done
+[[ ${configured:-0} == 1 ]] || { echo 'kBuild detection still failed; inspect uploaded configure logs'; exit 1; }
 cat >> LocalConfig.kmk <<'CONFIG'
 VBOX_WITH_NATIVE_NEM = 1
 VBOX_WITH_DRIVERLESS_NEM_FALLBACK = 1
