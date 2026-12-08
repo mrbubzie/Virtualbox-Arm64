@@ -10,7 +10,7 @@ on:
       jobs:
         description: Parallel compile jobs (0 uses nproc)
         type: string
-        default: '2'
+        default: '8'
 
 permissions:
   contents: read
@@ -21,7 +21,8 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Fetch and compile upstream
         timeout-minutes: 335
@@ -32,10 +33,14 @@ jobs:
           set -euo pipefail
           mkdir -p output
 
-          docker run --rm --platform linux/arm64 \
-            -e UPSTREAM_REF -e BUILD_JOBS \
-            -v "$PWD:/kit" menci/archlinuxarm:base \
-            bash /kit/scripts/build.sh 2>&1 | tee output/ci.log
+          docker run --rm \
+            --platform linux/arm64 \
+            -e UPSTREAM_REF \
+            -e BUILD_JOBS \
+            -v "$PWD:/kit" \
+            menci/archlinuxarm:base \
+            bash /kit/scripts/build.sh \
+            2>&1 | tee output/ci.log
 
       - name: Upload diagnostics and packages
         if: always()
