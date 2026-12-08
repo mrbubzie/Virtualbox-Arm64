@@ -12,3 +12,6 @@ V7: explicit KBUILD_BIN_PATH, configure path retries, and detection diagnostics.
 V8: locate the actual kBuild makefile root and validate kmk and kmk_ash before Oracle configure. Native compilation and KVM runtime remain unverified.
 
 V9: Enable upstream Linux local IPC internal networking transport; require VBoxIntNetSwitch in package. Runtime remains untested.
+
+## V10
+Resolve Qt6 host tools from Arch libexec or versioned binaries inside the disposable build container; verify rcc, moc and uic before compilation. Full build and runtime remain untested.
