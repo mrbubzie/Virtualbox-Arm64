@@ -1,12 +1,19 @@
-name: Experimental ARM64 source build
+name: VirtualBox ARM64 full build
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'scripts/**'
-      - 'tests/**'
-      - '.github/workflows/build.yml'
+    inputs:
+      upstream_ref:
+        description: Oracle branch, tag or commit (blank uses default branch)
+        type: string
+        default: ''
+      jobs:
+        description: Parallel compile jobs (0 uses nproc)
+        type: string
+        default: '2'
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -16,70 +23,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build in Arch Linux ARM
+      - name: Fetch and compile upstream
+        timeout-minutes: 335
+        env:
+          UPSTREAM_REF: ${{ inputs.upstream_ref }}
+          BUILD_JOBS: ${{ inputs.jobs }}
         run: |
-          set -o pipefail
+          set -euo pipefail
           mkdir -p output
 
-          docker run --rm \
-            --platform linux/arm64 \
-            -v "$PWD:/kit" \
-            menci/archlinuxarm:base bash -ec '
-              pacman-key --init
-              pacman-key --populate archlinuxarm
+          docker run --rm --platform linux/arm64 \
+            -e UPSTREAM_REF -e BUILD_JOBS \
+            -v "$PWD:/kit" menci/archlinuxarm:base \
+            bash /kit/scripts/build.sh 2>&1 | tee output/ci.log
 
-              pacman -Syu --noconfirm --needed \
-                base-devel \
-                curl \
-                git \
-                python \
-                perl \
-                gcc \
-                clang \
-                llvm \
-                nasm \
-                yasm \
-                acpica \
-                libxslt \
-                libxml2 \
-                openssl \
-                zlib \
-                libpng \
-                libx11 \
-                libxext \
-                libxmu \
-                libxt \
-                libxinerama \
-                libxcursor \
-                libxrandr \
-                libxi \
-                libxfixes \
-                mesa \
-                qt6-base \
-                qt6-tools \
-                qt6-svg \
-                qt6-wayland \
-                sdl2 \
-                alsa-lib \
-                libpulse \
-                libvpx \
-                libopus \
-                libcap \
-                libcurl \
-                linux-api-headers \
-                file
-
-              cc -Wall -Wextra -Werror \
-                /kit/tests/kvm-probe.c \
-                -o /kit/output/kvm-probe
-
-              bash /kit/scripts/build.sh
-
-            ' 2>&1 | tee output/ci.log
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload diagnostics and packages
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: arm64-port-diagnostics
+          name: virtualbox-arm64-full-build
           path: output/
+          retention-days: 14
