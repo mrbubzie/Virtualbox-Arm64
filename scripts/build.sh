@@ -112,7 +112,25 @@ fi
 git rev-parse HEAD \
   > /kit/output/upstream-commit.txt
 
-trap 'for f in configure.log AutoConfig.kmk LocalConfig.kmk; do [[ ! -f "$f" ]] || cp "$f" /kit/output/; done' EXIT
+echo "=== Upstream revision ==="
+
+git rev-parse HEAD
+
+collect_diagnostics() {
+  local rc=$?
+
+  for f in configure.log AutoConfig.kmk LocalConfig.kmk; do
+    if [[ -f "$f" ]]; then
+      cp "$f" /kit/output/ || true
+    fi
+  done
+
+  echo "=== Build exit status: $rc ==="
+
+  exit "$rc"
+}
+
+trap collect_diagnostics EXIT
 
 echo "=== Applying ARM64 port patches ==="
 
@@ -128,13 +146,25 @@ git diff > /kit/output/applied-changes.diff
 
 echo "=== Auditing upstream configure options ==="
 
-./configure --help \
-  > /kit/output/configure-help.txt 2>&1
+if ./configure --help \
+    > /kit/output/configure-help.txt 2>&1; then
+
+  echo "Configure help completed successfully."
+
+else
+
+  rc=$?
+  echo "Configure help returned exit code $rc."
+  echo "Continuing to actual configuration."
+
+fi
+
+cat /kit/output/configure-help.txt
 
 echo "=== Auditing ARM64 KVM implementation ==="
 
 grep -RInE \
-  'KVM_ARM_VCPU_INIT|KVM_ARM_PREFERRED_TARGET|KVM_GET_ONE_REG|KVM_SET_ONE_REG|KVM_RUN' \
+  'KVM_ARM_VCPU_INIT|KVM_ARM_PREFERRED_TARGET|KVM_GET_ONE_REG|KVM_SET_ONE_REG|KVM_CAP_ARM_VM_IPA_SIZE|KVM_RUN' \
   src/VBox/VMM \
   > /kit/output/kvm-audit.txt || true
 
@@ -149,11 +179,30 @@ opts=(
 
 if grep -q -- '--with-kvm' \
   /kit/output/configure-help.txt; then
+
   opts+=(--with-kvm)
+
 fi
 
-./configure "${opts[@]}" \
-  2>&1 | tee /kit/output/configure-output.log
+printf 'Configure arguments: %s\n' "${opts[*]}"
+
+if ./configure "${opts[@]}" \
+    2>&1 | tee /kit/output/configure-output.log; then
+
+  echo "VirtualBox configuration completed."
+
+else
+
+  echo "=== VIRTUALBOX CONFIGURATION FAILED ==="
+
+  if [[ -f configure.log ]]; then
+    echo "=== Last 150 lines of configure.log ==="
+    tail -n 150 configure.log
+  fi
+
+  exit 1
+
+fi
 
 echo "=== Configuring native execution backend ==="
 
@@ -164,13 +213,17 @@ VBOX_WITH_DRIVERLESS_FORCED = 1
 VBOX_WITH_INTNET_SERVICE_IN_R3 = 1
 CONFIG
 
+echo "=== LocalConfig.kmk ==="
+
+cat LocalConfig.kmk
+
 echo "=== Loading kBuild environment ==="
 
 set +u
 source ./env.sh
 set -u
 
-jobs=${BUILD_JOBS:-2}
+jobs=${BUILD_JOBS:-8}
 
 [[ $jobs =~ ^[0-9]+$ ]]
 
@@ -179,17 +232,41 @@ if [[ $jobs == 0 ]]; then
 fi
 
 echo "=== Build configuration ==="
+
 echo "Architecture: $(uname -m)"
 echo "CPU cores: $(nproc)"
 echo "Build jobs: $jobs"
 echo "Page size: $(getconf PAGESIZE)"
 
 free -h
+df -h /kit
+
+echo "=== Checking kBuild ==="
+
+command -v kmk
+kmk --version
 
 echo "=== Compiling VirtualBox ARM64 ==="
 
-kmk -j"$jobs" \
-  2>&1 | tee /kit/output/compile.log
+if kmk -j"$jobs" \
+    2>&1 | tee /kit/output/compile.log; then
+
+  echo "=== Compilation completed successfully ==="
+
+else
+
+  echo "=== VIRTUALBOX COMPILATION FAILED ==="
+
+  grep -nEi \
+    'error:|fatal error:|undefined reference|Error [0-9]+|No rule to make target' \
+    /kit/output/compile.log \
+    > /kit/output/compile-errors.txt || true
+
+  tail -n 150 /kit/output/compile.log
+
+  exit 1
+
+fi
 
 echo "=== Generating Arch Linux ARM package ==="
 
