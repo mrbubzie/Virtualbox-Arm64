@@ -27,3 +27,6 @@ Use the correct lrelease -version flag. Version and toolchain inventory diagnost
 
 ## V14
 Disable host module test rule via kBuild command-line override; clear VBoxDrv and ring-0 module flags. Add DocBook XML/XSL packages and check local XML catalog. This is an experimental user-space build, not a verified ARM KVM port.
+
+## V15
+Experimental per-source GCC warning demotion for stringop-overflow and maybe-uninitialized in VBoxVMM. These diagnostics remain visible; runtime safety and compiler-wrapper invocation are not verified.
