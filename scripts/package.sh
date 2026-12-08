@@ -8,7 +8,7 @@ for candidate in "${candidates[@]}"; do
   if [[ -f $d/VirtualBox && -f $d/VBoxHeadless ]] && file "$candidate" | grep -qi aarch64; then bin=$d; break; fi
 done
 [[ -n $bin ]] || { echo 'Complete native binary directory not found'; exit 1; }
-for name in VBoxManage VirtualBox VBoxHeadless; do file "$bin/$name" | tee -a /kit/output/architecture.txt; file "$bin/$name" | grep -qi aarch64; done
+for name in VBoxManage VirtualBox VBoxHeadless VBoxIntNetSwitch; do file "$bin/$name" | tee -a /kit/output/architecture.txt; file "$bin/$name" | grep -qi aarch64; done
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/usr/lib/virtualbox" "$stage/usr/bin" "$stage/usr/share/licenses/virtualbox-arm64-kvm"
@@ -23,7 +23,7 @@ version="0.1.r$(git rev-list --count HEAD).$(git rev-parse --short HEAD)-1"
 # Basic runtime linkage and CLI check, not a VM boot test.
 ldd "$bin/VBoxManage" > /kit/output/linkage.txt
 if grep -q 'not found' /kit/output/linkage.txt; then exit 1; fi
-LD_LIBRARY_PATH="$PWD/$bin" "$bin/VBoxManage" --version > /kit/output/vbox-version.txt
+LD_LIBRARY_PATH="$(realpath "$bin")" "$bin/VBoxManage" --version > /kit/output/vbox-version.txt
 pkg="/kit/output/virtualbox-arm64-kvm-$version-aarch64.pkg.tar.zst"
 bsdtar --zstd -cf "$pkg" -C "$stage" .PKGINFO usr
 pacman -Qip "$pkg" > /kit/output/package-info.txt
