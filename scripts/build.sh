@@ -120,6 +120,7 @@ for arg in "$@"; do
   case "$arg" in
     */IEMAllN8veRecompiler.cpp) extra+=(-Wno-error=stringop-overflow);;
     */IEMAllThrdFuncs-x86.cpp) extra+=(-Wno-error=maybe-uninitialized);;
+    */ConsoleImpl.cpp) extra+=(-Wno-error=maybe-uninitialized);;
   esac
 done
 if (( ${#extra[@]} )); then printf 'GCC compatibility: %s\n' "${extra[*]}" >&2; fi
