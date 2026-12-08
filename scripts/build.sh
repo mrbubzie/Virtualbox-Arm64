@@ -7,7 +7,7 @@ sed -i -E '/^[[:space:]#]*DisableSandbox(Filesystem|Syscalls)?[[:space:]]*$/d' /
 sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 pacman-key --init
 pacman-key --populate archlinuxarm
-pacman -Syu --needed --noconfirm base-devel git curl wget python perl gcc clang llvm lld nasm yasm acpica bison flex libxslt libxml2 openssl zlib libpng libx11 libxext libxmu libxt libxinerama libxcursor libxrandr libxi libxfixes libxkbcommon mesa qt6-base qt6-tools qt6-svg qt6-wayland qt6-scxml sdl2-compat openssl-3 alsa-lib libpulse libvpx opus libcap linux-api-headers libtpms glslang pam ccache file zip unzip cmake ninja libjpeg-turbo libslirp libssh libvncserver libvorbis libogg xz device-mapper libelf python-setuptools liblzf sdl2_ttf
+pacman -Syu --needed --noconfirm base-devel git curl wget python perl gcc clang llvm lld nasm yasm acpica bison flex libxslt libxml2 openssl zlib libpng libx11 libxext libxmu libxt libxinerama libxcursor libxrandr libxi libxfixes libxkbcommon mesa qt6-base qt6-tools qt6-svg qt6-wayland qt6-scxml sdl2-compat openssl-3 alsa-lib libpulse libvpx opus libcap linux-api-headers libtpms glslang pam ccache file zip unzip cmake ninja libjpeg-turbo libslirp libssh libvncserver libvorbis libogg xz device-mapper libelf python-setuptools liblzf sdl2_ttf docbook-xml docbook-xsl
 # Arch Qt6 may install host tools in libexec rather than bin.
 echo '=== Resolving Qt6 host tools ==='
 mkdir -p /usr/lib/qt6/bin
@@ -93,17 +93,22 @@ grep -RInE 'No suitable kBuild path|KBUILD_BIN_PATH|with-kbuild-path' configure.
 # Oracle r115360 requires the makefile root and bin/linux.arm64 beneath it.
 "${cfg[@]}" "${opts[@]}" "--with-kbuild-path=$KBUILD_PATH" 2>&1 | tee /kit/output/configure-output.log
 cat >> LocalConfig.kmk <<'CONFIG'
+VBOX_WITH_VBOXDRV =
+VBOX_WITH_R0_MODULES =
 VBOX_WITH_NATIVE_NEM = 1
 VBOX_WITH_DRIVERLESS_NEM_FALLBACK = 1
 VBOX_WITH_DRIVERLESS_FORCED = 1
 VBOX_WITH_INTNET_SERVICE_IN_R3 = 1
 VBOX_WITH_INTNET_SERVICE_IN_R3_LOCALIPC = 1
 CONFIG
+# Suppress host module test macro, not user-space compilation.
+# Override on the command line so later makefile definitions cannot restore it.
+xmlcatalog /etc/xml/catalog 'http://www.oasis-open.org/docbook/xml/4.5/docbookx.dtd' > /kit/output/docbook-catalog.txt
 set +u
 source ./env.sh
 set -u
 jobs=${BUILD_JOBS:-4}; [[ $jobs =~ ^(0|[1-9][0-9]{0,2})$ ]]; if (( jobs == 0 || jobs > $(nproc) )); then jobs=$(nproc); fi
-if ! kmk -j"$jobs" 2>&1 | tee /kit/output/compile.log; then
+if ! kmk -j"$jobs" VBOX_LINUX_KMOD_TEST_BUILD_RULE_FN= 2>&1 | tee /kit/output/compile.log; then
   grep -nEi "fatal error:|error:|undefined reference|No rule to make target|Command not found" /kit/output/compile.log > /kit/output/compile-errors.txt || true
   exit 1
 fi
