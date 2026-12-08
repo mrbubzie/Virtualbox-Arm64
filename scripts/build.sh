@@ -386,4 +386,4 @@ bash /kit/scripts/package.sh "$SRC"
 
 echo "=== Build completed successfully ==="
 
-ls -lh "$OUT"
+ls -lh "$OUT" 
