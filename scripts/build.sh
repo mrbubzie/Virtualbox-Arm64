@@ -8,6 +8,25 @@ sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
 pacman-key --init
 pacman-key --populate archlinuxarm
 pacman -Syu --needed --noconfirm base-devel git curl wget python perl gcc clang llvm lld nasm yasm acpica bison flex libxslt libxml2 openssl zlib libpng libx11 libxext libxmu libxt libxinerama libxcursor libxrandr libxi libxfixes libxkbcommon mesa qt6-base qt6-tools qt6-svg qt6-wayland qt6-scxml sdl2-compat openssl-3 alsa-lib libpulse libvpx opus libcap linux-api-headers libtpms glslang pam ccache file zip unzip cmake ninja libjpeg-turbo libslirp libssh libvncserver libvorbis libogg xz device-mapper libelf python-setuptools liblzf sdl2_ttf
+# Arch Qt6 may install host tools in libexec rather than bin.
+echo '=== Resolving Qt6 host tools ==='
+mkdir -p /usr/lib/qt6/bin
+for tool in rcc moc uic lrelease lupdate qmlcachegen qmltyperegistrar; do
+  dest="/usr/lib/qt6/bin/$tool"
+  if [[ ! -x "$dest" ]]; then
+    for candidate in "/usr/lib/qt6/libexec/$tool" "/usr/bin/$tool-qt6" "/usr/bin/qt6-$tool"; do
+      if [[ -x "$candidate" ]]; then
+        ln -sfn "$candidate" "$dest"
+        break
+      fi
+    done
+  fi
+  if [[ -x "$dest" ]]; then printf '%s -> %s\n' "$dest" "$(readlink -f "$dest")"; fi
+done | tee output/qt6-tools.txt
+for tool in rcc moc uic; do
+  test -x "/usr/lib/qt6/bin/$tool" || { pacman -Ql qt6-base qt6-tools; exit 1; }
+  "/usr/lib/qt6/bin/$tool" --version 2>&1 | tee -a output/qt6-tools.txt
+done
 cc -Wall -Wextra -Werror tests/kvm-probe.c -o output/kvm-probe
 pacman -Q > output/build-dependencies.txt
 getconf PAGESIZE > output/host-page-size.txt
