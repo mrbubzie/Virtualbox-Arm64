@@ -30,3 +30,6 @@ Disable host module test rule via kBuild command-line override; clear VBoxDrv an
 
 ## V15
 Experimental per-source GCC warning demotion for stringop-overflow and maybe-uninitialized in VBoxVMM. These diagnostics remain visible; runtime safety and compiler-wrapper invocation are not verified.
+
+## V16
+Extend the GCC compatibility wrapper to ConsoleImpl.cpp only for maybe-uninitialized. The V15 log reports uLUN at lines 4943 and 5062. This is a build workaround, not a verified storage/encryption correctness fix.
