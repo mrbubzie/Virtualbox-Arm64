@@ -26,7 +26,7 @@ export KBUILD_TARGET=linux KBUILD_TARGET_ARCH=arm64 KBUILD_TYPE=release
 export KBUILD_PATH="$PWD/kBuild"
 export PATH="$KBUILD_PATH/bin/linux.arm64:$PATH"
 if [[ ! -x "$KBUILD_PATH/bin/linux.arm64/kmk" ]]; then
-  (cd "$KBUILD_PATH"; make -f bootstrap.gmk) 2>&1 | tee /kit/output/kbuild-bootstrap.log
+  (cd "$KBUILD_PATH"; make -f bootstrap.gmk CC="gcc -std=gnu17" CFLAGS="-O2 -g -std=gnu17") 2>&1 | tee /kit/output/kbuild-bootstrap.log
 fi
 if [[ ! -x "$KBUILD_PATH/bin/linux.arm64/kmk" ]]; then
   find "$KBUILD_PATH" -name kmk -type f | tee /kit/output/kbuild-locations.txt
