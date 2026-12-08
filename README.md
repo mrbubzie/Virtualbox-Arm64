@@ -10,3 +10,5 @@ Builds native kBuild bootstrap with GCC GNU C17 mode to avoid C23 empty-paramete
 V7: explicit KBUILD_BIN_PATH, configure path retries, and detection diagnostics. Ubuntu kBuild compatibility remains unverified.
 
 V8: locate the actual kBuild makefile root and validate kmk and kmk_ash before Oracle configure. Native compilation and KVM runtime remain unverified.
+
+V9: Enable upstream Linux local IPC internal networking transport; require VBoxIntNetSwitch in package. Runtime remains untested.
