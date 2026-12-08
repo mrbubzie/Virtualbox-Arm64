@@ -23,13 +23,27 @@ git diff > /kit/output/applied-changes.diff
 echo '=== Preparing native kBuild ==='
 export KBUILD_HOST=linux KBUILD_HOST_ARCH=arm64
 export KBUILD_TARGET=linux KBUILD_TARGET_ARCH=arm64 KBUILD_TYPE=release
-export KBUILD_PATH="$PWD/kBuild"
-# Keep the matching upstream makefiles; use distro-built native tools.
+# Locate the actual makefile root, not the outer Git repository.
+repo="$PWD/kBuild"
+export KBUILD_PATH=""
+for candidate in "$repo/kBuild" "$repo" /kit/bootstrap/usr/share/kBuild /kit/bootstrap/usr/share/kbuild; do
+  if [[ -f "$candidate/header.kmk" && -f "$candidate/footer.kmk" && -f "$candidate/rules.kmk" ]]; then
+    KBUILD_PATH="$candidate"; break
+  fi
+done
+[[ -n "$KBUILD_PATH" ]] || { find "$repo" /kit/bootstrap -name header.kmk; exit 1; }
 mkdir -p "$KBUILD_PATH/bin/linux.arm64"
-for tool in /kit/bootstrap/usr/bin/kmk* /kit/bootstrap/usr/bin/k*; do
+for tool in /kit/bootstrap/usr/bin/k*; do
   [[ -f "$tool" && -x "$tool" ]] || continue
   cp -L "$tool" "$KBUILD_PATH/bin/linux.arm64/"
 done
+for tool in kmk kmk_ash; do
+  test -x "$KBUILD_PATH/bin/linux.arm64/$tool"
+  file "$KBUILD_PATH/bin/linux.arm64/$tool"
+done
+"$KBUILD_PATH/bin/linux.arm64/kmk_ash" -c 'exit 0'
+printf 'KBUILD_PATH=%s\n' "$KBUILD_PATH" | tee /kit/output/kbuild-layout.txt
+ls -l "$KBUILD_PATH" "$KBUILD_PATH/bin/linux.arm64" >> /kit/output/kbuild-layout.txt
 export KBUILD_BIN_PATH="$KBUILD_PATH/bin/linux.arm64"
 export PATH="$KBUILD_BIN_PATH:$PATH"
 file "$KBUILD_PATH/bin/linux.arm64/kmk" | tee /kit/output/kbuild-architecture.txt
@@ -43,16 +57,8 @@ for opt in --disable-java --disable-openwatcom --disable-gsoap --disable-gsoapso
 done
 # Record the actual detection implementation for troubleshooting.
 grep -RInE 'No suitable kBuild path|KBUILD_BIN_PATH|with-kbuild-path' configure.py configure* 2>/dev/null > /kit/output/kbuild-detection.txt || true
-# Some configure revisions expect the binary directory, others the root.
-for candidate in "$KBUILD_PATH" "$KBUILD_BIN_PATH" /kit/bootstrap/usr; do
-  echo "=== Configure with kBuild path: $candidate ==="
-  if "${cfg[@]}" "${opts[@]}" "--with-kbuild-path=$candidate" 2>&1 | tee /kit/output/configure-output.log; then
-    configured=1; break
-  fi
-  cp configure.log "/kit/output/configure-kbuild-$(basename "$candidate").log" 2>/dev/null || true
-  if ! grep -q 'No suitable kBuild path found' /kit/output/configure-output.log; then exit 1; fi
-done
-[[ ${configured:-0} == 1 ]] || { echo 'kBuild detection still failed; inspect uploaded configure logs'; exit 1; }
+# Oracle r115360 requires the makefile root and bin/linux.arm64 beneath it.
+"${cfg[@]}" "${opts[@]}" "--with-kbuild-path=$KBUILD_PATH" 2>&1 | tee /kit/output/configure-output.log
 cat >> LocalConfig.kmk <<'CONFIG'
 VBOX_WITH_NATIVE_NEM = 1
 VBOX_WITH_DRIVERLESS_NEM_FALLBACK = 1
