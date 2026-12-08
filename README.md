@@ -3,3 +3,6 @@ Upload all files including .github, then run Actions > VirtualBox ARM64 full bui
 
 ## V4
 Restores container pacman sandbox workaround, adds dependencies from successful CI log, selects configure.py when present, and attempts native kBuild bootstrap with explicit path. Bootstrap and full build are unverified. No new ARM KVM backend implementation is included.
+
+## V5
+Builds native kBuild bootstrap with GCC GNU C17 mode to avoid C23 empty-parameter-list incompatibilities observed in glob/fnmatch.c. Flags are scoped to bootstrap. Full compilation and runtime remain unverified.
