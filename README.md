@@ -24,3 +24,6 @@ Pin the previously used source revision by default; explicit overrides remain po
 
 ### V13
 Use the correct lrelease -version flag. Version and toolchain inventory diagnostics are nonfatal; required executable checks remain mandatory. Full build and runtime remain unverified.
+
+## V14
+Disable host module test rule via kBuild command-line override; clear VBoxDrv and ring-0 module flags. Add DocBook XML/XSL packages and check local XML catalog. This is an experimental user-space build, not a verified ARM KVM port.
