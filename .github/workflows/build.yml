@@ -56,6 +56,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: virtualbox-arm64-full-build-v15
+          name: virtualbox-arm64-full-build-v16
           path: output/
           retention-days: 14
