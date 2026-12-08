@@ -11,10 +11,10 @@ pacman -Syu --needed --noconfirm base-devel git curl wget python perl gcc clang 
 # Arch Qt6 may install host tools in libexec rather than bin.
 echo '=== Resolving Qt6 host tools ==='
 mkdir -p /usr/lib/qt6/bin
-for tool in rcc moc uic lrelease lupdate qmlcachegen qmltyperegistrar; do
+for tool in rcc moc uic lrelease lupdate qmlcachegen qmltyperegistrar qmake qdbusxml2cpp qdbuscpp2xml; do
   dest="/usr/lib/qt6/bin/$tool"
   if [[ ! -x "$dest" ]]; then
-    for candidate in "/usr/lib/qt6/libexec/$tool" "/usr/bin/$tool-qt6" "/usr/bin/qt6-$tool"; do
+    for candidate in "/usr/lib/qt6/$tool" "/usr/lib/qt6/libexec/$tool" "/usr/bin/$tool-qt6" "/usr/bin/qt6-$tool"; do
       if [[ -x "$candidate" ]]; then
         ln -sfn "$candidate" "$dest"
         break
@@ -23,18 +23,23 @@ for tool in rcc moc uic lrelease lupdate qmlcachegen qmltyperegistrar; do
   fi
   if [[ -x "$dest" ]]; then printf '%s -> %s\n' "$dest" "$(readlink -f "$dest")"; fi
 done | tee output/qt6-tools.txt
-for tool in rcc moc uic; do
-  test -x "/usr/lib/qt6/bin/$tool" || { pacman -Ql qt6-base qt6-tools; exit 1; }
+for tool in rcc moc uic lrelease; do
+  test -x "/usr/lib/qt6/bin/$tool" || { echo "Missing Qt6 tool: $tool"; pacman -Ql qt6-base qt6-tools | grep -E "/(rcc|moc|uic|lrelease)$" || true; exit 1; }
   "/usr/lib/qt6/bin/$tool" --version 2>&1 | tee -a output/qt6-tools.txt
 done
 cc -Wall -Wextra -Werror tests/kvm-probe.c -o output/kvm-probe
 pacman -Q > output/build-dependencies.txt
 getconf PAGESIZE > output/host-page-size.txt
-if [[ -e /dev/kvm ]]; then output/kvm-probe > output/kvm-probe.log 2>&1 || true; else echo 'KVM not exposed to container; runtime untested' > output/kvm-probe.log; fi
+if [[ -c /dev/kvm ]]; then
+  if output/kvm-probe > output/kvm-probe.log 2>&1; then echo PASS; else echo FAIL; fi > output/kvm-status.txt
+else echo SKIPPED > output/kvm-status.txt; echo "KVM unavailable; runtime untested" > output/kvm-probe.log; fi
 git clone --recursive https://github.com/VirtualBox/virtualbox.git work/virtualbox
 cd work/virtualbox
-if [[ -n ${UPSTREAM_REF:-} ]]; then git checkout "$UPSTREAM_REF"; git submodule update --init --recursive; fi
+git checkout "${UPSTREAM_REF:-b6bea72111fcff48f31c57c9f66365b1d3301bb9}"
+git submodule update --init --recursive
 git rev-parse HEAD > /kit/output/upstream-commit.txt
+git submodule status --recursive > /kit/output/submodules.txt
+{ gcc --version; clang --version; pkg-config --modversion openssl; pacman -Ql openssl-3; } > /kit/output/toolchain.txt 2>&1
 trap 'for f in configure.log AutoConfig.kmk LocalConfig.kmk; do [[ ! -f "$f" ]] || cp "$f" /kit/output/; done' EXIT
 shopt -s nullglob
 for p in /kit/patches/*.patch; do git apply --check "$p"; git apply "$p"; done
@@ -88,6 +93,9 @@ CONFIG
 set +u
 source ./env.sh
 set -u
-jobs=${BUILD_JOBS:-4}; [[ $jobs =~ ^[0-9]+$ ]]; if (( jobs == 0 || jobs > $(nproc) )); then jobs=$(nproc); fi
-kmk -j"$jobs" 2>&1 | tee /kit/output/compile.log
+jobs=${BUILD_JOBS:-4}; [[ $jobs =~ ^(0|[1-9][0-9]{0,2})$ ]]; if (( jobs == 0 || jobs > $(nproc) )); then jobs=$(nproc); fi
+if ! kmk -j"$jobs" 2>&1 | tee /kit/output/compile.log; then
+  grep -nEi "fatal error:|error:|undefined reference|No rule to make target|Command not found" /kit/output/compile.log > /kit/output/compile-errors.txt || true
+  exit 1
+fi
 bash /kit/scripts/package.sh "$PWD"
